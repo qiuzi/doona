@@ -1,0 +1,1 @@
+import{j as e,r as s}from"./vendor-react-64fcanlc.js";import{e as r}from"./index-DjO0cp4W.js";import{D as t}from"./deviceAliases-DDrdAgXy.js";function n({texts:n}){const i=r();return n?.length?e.jsx(t,{flush:!0,title:i("config.backendText"),children:n.map((r,t)=>e.jsxs(s.Fragment,{children:[t>0&&e.jsx("br",{}),e.jsx("code",{children:r})]},t))}):null}export{n as B};
