@@ -52,6 +52,7 @@ const intoSection = (text: string, section: string, line: string) => {
 type InventoryApi = Pick<
   Api,
   | 'nodes'
+  | 'node'
   | 'groups'
   | 'group'
   | 'selectGroup'
@@ -112,6 +113,27 @@ export function createInventory(
       const items = result.items.map(item => ({...item, health: item.health.map(row => ({...row, observed_at: probed}))}));
       return {observed_at: observedAt, nodes: items, next_cursor: result.next_cursor};
     },
+    // The node detail adds each health row's last successful samples (embed-v2), oldest first.
+    node: async (id, signal) => {
+      signal?.throwIfAborted();
+      const node = nodes.find(n => n.id === id);
+      if (!node) throw new ApiError(404, 'not_found', 'No such node');
+      const now = Date.now();
+      return {
+        ...structuredClone(node),
+        health: node.health.map(row => ({
+          ...row,
+          observed_at: new Date(now).toISOString(),
+          history:
+            row.latency_ms === null
+              ? []
+              : Array.from({length: 10}, (_, i) => ({
+                  observed_at: new Date(now - (9 - i) * 30_000).toISOString(),
+                  latency_ms: Math.round(row.latency_ms! * (1 + 0.18 * Math.sin(i * 1.7 + row.latency_ms!)))
+                }))
+        }))
+      };
+    },
     groups: async signal => {
       signal?.throwIfAborted();
       if (!capabilities.resources.groups.available) throw new ApiError(404, 'capability_not_supported', 'Groups are unavailable');
@@ -121,6 +143,7 @@ export function createInventory(
         icon: g.icon,
         config_revision: g.config_revision,
         policy: {...g.policy},
+        exit: g.config.exit,
         member_count: g.members.length,
         selection: {tcp_member_id: g.runtime.selection.tcp?.member_id ?? null, udp_member_id: g.runtime.selection.udp?.member_id ?? null}
       }));

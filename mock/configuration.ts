@@ -22,6 +22,8 @@ type ConfigurationApi = Pick<
   | 'exportConfig'
   | 'importConfig'
   | 'configRevisions'
+  | 'configRevision'
+  | 'renameConfigRevision'
   | 'activateConfigRevision'
   | 'rules'
   | 'dnsRules'
@@ -49,6 +51,15 @@ const upstreamDetours = (text: string) => {
     });
 };
 
+// Bytes a rule carried, fixed by its text so each read agrees: one rule in five has carried none, the others from about
+// a hundred kilobytes to a few gigabytes downloaded, with an upload of a few to twenty percent of that.
+function ruleBytes(code: string): {upload_bytes: string; download_bytes: string} {
+  let hash = 7;
+  for (const char of code) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_003;
+  if (hash % 5 === 0) return {upload_bytes: '0', download_bytes: '0'};
+  const download = Math.round(10 ** (5 + (hash % 460) / 100));
+  return {upload_bytes: String(Math.round(download * (0.03 + (hash % 17) / 100))), download_bytes: String(download)};
+}
 export function createConfiguration(
   capabilities: Capabilities,
   runtime: Pick<Runtime, 'generation' | 'lifecycle'>,
@@ -183,7 +194,17 @@ export function createConfiguration(
         const source = {file: file.path.split('/').pop()!, source_id: file.id, line, column};
         if (fb) {
           fallback = {outbound: fb[1], source};
-          entries.push({rule_id: 'fallback', index: entries.length, expression: code, outbound: fb[1], must: false, source, kind: 'fallback'});
+          entries.push({
+            rule_id: 'fallback',
+            index: entries.length,
+            expression: code,
+            outbound: fb[1],
+            must: false,
+            source,
+            kind: 'fallback',
+            upload_bytes: '687194767',
+            download_bytes: '10522669875'
+          });
           return;
         }
         const must = rule![2].endsWith('(must)');
@@ -196,7 +217,8 @@ export function createConfiguration(
           outbound,
           must,
           source,
-          kind: 'rule'
+          kind: 'rule',
+          ...ruleBytes(code)
         });
       });
       for (const {path} of includePaths(file.content)) includedFiles(list, main!.path, path).forEach(dependency => read(dependency, true));
@@ -322,7 +344,15 @@ export function createConfiguration(
           {key: 'config.diagnostic.sourceNotIncluded', params: {path}}
         );
       }
-      const next = await stored({id: `src-new-${++created}`, path: target, kind: 'include', writable: true, loaded_at: new Date().toISOString(), content});
+      const next = await stored({
+        id: `src-new-${++created}`,
+        path: target,
+        kind: 'include',
+        parent_source_id: 'src-main',
+        writable: true,
+        loaded_at: new Date().toISOString(),
+        content
+      });
       vacant();
       const check = validate({sources: sourceSet(undefined, [...disk, next]), mode: 'full'}, String(configRevision), {active: sourceSet()});
       if (!check.valid) throw new ApiError(422, 'unsupported_value', 'Validation found errors; nothing was written', null, {diagnostics: check.diagnostics});

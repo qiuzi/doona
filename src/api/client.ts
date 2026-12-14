@@ -3,6 +3,7 @@ import type {components, paths as StandardPaths} from './types';
 import type {ConfigPaths} from './engines/types';
 type paths = StandardPaths & ConfigPaths;
 import type {Api} from './api';
+import type {ExitIpResult} from './embedv2';
 import {
   operationDone,
   type ApiEvent,
@@ -317,11 +318,17 @@ export function createApi(base: string, token?: string, clock: ServerClock = cre
     capabilities: async signal => normalizeCapabilities(read(await client.GET('/api/v1/capabilities', {signal}))),
     runtime: async signal => read(await client.GET('/api/v1/runtime', {signal})),
     runtimeOutbounds: async signal => read(await client.GET('/api/v1/runtime/outbounds', {signal})),
+    runtimeMode: async signal => read(await client.GET('/api/v1/x-honk/runtime/mode', {signal})),
+    setRuntimeMode: async (body, signal) => read(await client.PUT('/api/v1/x-honk/runtime/mode', {body, signal})),
     trafficHistory: async (query, signal) => read(await client.GET('/api/v1/runtime/traffic/history', {params: {query}, signal})),
     memoryHistory: async (query, signal) => read(await client.GET('/api/v1/runtime/memory/history', {params: {query}, signal})),
+    usage: async (query, signal) => read(await client.GET('/api/v1/x-honk/runtime/usage', {params: {query}, signal})),
+    // The route is not in the generated paths until the embed-v2 contract lands.
+    exitIp: async (body, signal) => read(await client.POST('/api/v1/x-honk/exit-ip' as never, {body, signal} as never)) as ExitIpResult,
     datapath: async (detail, signal) => read(await client.GET('/api/v1/datapath', {params: {query: {detail}}, signal})),
     runtimeMemory: async signal => read(await client.GET('/api/v1/runtime/memory', {signal})),
     nodes: async (query, signal) => read(await client.GET('/api/v1/nodes', {params: {query}, signal})),
+    node: async (id, signal) => read(await client.GET('/api/v1/nodes/{node_id}', {params: {path: {node_id: id}}, signal})),
     groups: async signal => read(await client.GET('/api/v1/groups', {signal})),
     group: async (id, signal) => read(await client.GET('/api/v1/groups/{group_id}', {params: {path: {group_id: id}}, signal})),
     selectGroup: async (groupId, body, signal) =>
@@ -382,6 +389,9 @@ export function createApi(base: string, token?: string, clock: ServerClock = cre
     },
     importConfig: async (config, replace, signal) => accepted(await writesConfig(starts.POST(config.paths.import, {signal, body: {replace}}))),
     configRevisions: async (config, signal) => read(await client.GET(config.paths.revisions, {signal})),
+    configRevision: async (config, revision, signal) => read(await client.GET(config.paths.revision, {params: {path: {revision}}, signal})),
+    renameConfigRevision: async (config, revision, name, signal) =>
+      read(await client.PATCH(config.paths.revision, {params: {path: {revision}}, body: {name}, signal})),
     activateConfigRevision: async (config, revision, signal) =>
       accepted(await writesConfig(starts.POST(config.paths.activate, {signal, params: {path: {revision}}}))),
     config: async signal => read(await client.GET('/api/v1/config', {signal})),

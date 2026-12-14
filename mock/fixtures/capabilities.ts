@@ -5,7 +5,15 @@ const extensions = {
   'x-honk': {
     config_export: {available: true},
     config_import: {available: true, replace_required: true},
-    config_revisions: {available: true, can_activate: true, max_revisions: 50}
+    config_revisions: {available: true, can_activate: true, max_revisions: 50},
+    // The mock serves none of these yet; the contract requires each to be reported.
+    config_revision: {available: false},
+    node_share_link: {available: false},
+    provider_edit: {available: false},
+    runtime_mode: {available: false, writable: false},
+    runtime_usage: {available: true, retention_days: 90},
+    // embed-v2, temporary until the contract carries it (src/api/embedv2.ts).
+    exit_ip: {available: true}
   }
 };
 export const capabilities: Capabilities = {
