@@ -2,7 +2,7 @@ import {test, expect, mockBackend, moreAction, settle, settleFrames, box} from '
 import {ApiError} from '../src/api/error';
 import {defaults, defaultWidget, type Layout, type WidgetId} from '../src/shell/widgets/layout';
 import type {Locator, Page} from '@playwright/test';
-import {chooseOption, pickWidget} from './widget-helpers';
+import {chooseOption, expectStableGallery, pickWidget} from './widget-helpers';
 
 test.use({widgets: true});
 // A fresh panel starts collapsed; these tests read its widgets, so each starts from the default layout opened.
@@ -98,6 +98,16 @@ const expectPanelPreview = async (page: Page) => {
   };
   await expect.poll(mismatch).toBeLessThanOrEqual(2);
 };
+for (const width of [393, 1440])
+  test(`the panel's gallery waits for its samples and then holds every Add button still at ${width}`, async ({page}) => {
+    await freezeRates(page);
+    await page.setViewportSize({width, height: width === 393 ? 852 : 900});
+    await page.goto(width === 393 ? '/#/overview' : '/#/settings');
+    // A phone has the panel as a sheet; the editor opens from its menu as it does from the floating panel's.
+    const header = width === 393 ? page.locator('.rp-drawer .rp-widget-header, .rp-drawer .rp-dialog > .rp-row') : page.locator('.rp-widget-header');
+    if (width === 393) await page.getByRole('button', {name: 'Show widgets', exact: true}).click();
+    await expectStableGallery(page, editor(page), () => moreAction(header.first(), 'Edit widgets', 'Panel options'));
+  });
 test('edits a draft, cancels changes, saves sizes and order, and restores defaults', async ({page}) => {
   await freezeRates(page);
   await page.goto('/#/settings');
@@ -372,7 +382,9 @@ test('the editor opens with nothing selected and its preview edge sets the panel
   };
   expect(await width()).toBe(320);
   await drag(40);
-  await expect.poll(width).toBe(360);
+  // The pointer's distance is scaled by the preview's zoom, which WebKit rounds to a device pixel: one CSS pixel either way.
+  await expect.poll(width).toBeGreaterThanOrEqual(359);
+  expect(await width()).toBeLessThanOrEqual(361);
   // Cancel discards the width with the rest of the draft.
   await editor(page).getByRole('button', {name: 'Cancel', exact: true}).click();
   await page.getByRole('alertdialog').getByRole('button', {name: 'Discard changes', exact: true}).click();
@@ -436,8 +448,11 @@ for (const mode of ['floating', 'docked'] as const) {
     const scale = await preview.evaluate(el => Number(getComputedStyle(el).zoom));
     await dragBy(page, handle, 40 * scale);
     // From a sidebar narrower than a floating panel, the edge starts at the floating panel's least width.
-    if (mode === 'floating') await expect.poll(width).toBe(360);
-    else await expect.poll(width).toBeGreaterThan(Math.max(200, opened));
+    if (mode === 'floating') {
+      // The scaled drag lands within one CSS pixel of 360 in WebKit.
+      await expect.poll(width).toBeGreaterThanOrEqual(359);
+      expect(await width()).toBeLessThanOrEqual(361);
+    } else await expect.poll(width).toBeGreaterThan(Math.max(200, opened));
     const target = await width();
     await editor(page).getByRole('button', {name: 'Cancel', exact: true}).click();
     await page.getByRole('alertdialog').getByRole('button', {name: 'Discard changes', exact: true}).click();
@@ -804,7 +819,10 @@ test('a pinned panel keeps its place and size; unpinned, it moves and resizes ag
   // Pinned, the panel has no move or resize handle to drag or focus, and the header and corner stay put.
   await expect(panel.locator('.rp-panel-move, .rp-panel-resize')).toHaveCount(0);
   await drag(grip, -60, -40);
-  await drag({x: start.x + 1, y: start.y + 1}, -40, -40);
+  // Inside the panel's rounded corner, where it takes the press: a point on the very corner belongs to what lies behind.
+  const inset = {x: start.x + 12, y: start.y + 12};
+  expect(await page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('.rp-floating-panel'), inset)).toBe(true);
+  await drag(inset, -40, -40);
   await panel.getByRole('button', {name: 'Unpin panel', exact: true}).focus();
   for (const key of ['ArrowLeft', 'ArrowUp']) await page.keyboard.press(key);
   await settleFrames(page);
@@ -1371,7 +1389,8 @@ for (const viewport of [
 ])
   test.describe(`tablet ${viewport.width}`, () => {
     test.use({viewport, hasTouch: true});
-    test('floats the panel and a touch drag on its header moves it', async ({page}) => {
+    test('floats the panel and a touch drag on its header moves it', async ({page, browserName}) => {
+      test.skip(browserName !== 'chromium', 'dispatches touch drags through the DevTools protocol, which only Chromium offers');
       await page.goto('/#/overview');
       await expect(floating(page).locator('.rp-widget-cell').first()).toBeVisible();
       await expect(page.locator('.rp-drawer')).toHaveCount(0);

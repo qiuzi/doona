@@ -1,6 +1,7 @@
 import {test, expect, box, fulfillStream, loadCatalogues, mockBackend, settleFrames} from './fixtures';
 import type {Page} from '@playwright/test';
 import {translate} from '../src/i18n';
+import {expectStableGallery} from './widget-helpers';
 const open = (page: Page) => page.getByRole('button', {name: 'Edit dashboard', exact: true}).click();
 const tile = (page: Page, id: string) => page.locator(`.rp-dashboard-cell[data-instance="${id}"]`);
 const order = (page: Page) => page.locator('.rp-dashboard-cell').evaluateAll(cells => cells.map(cell => (cell as HTMLElement).dataset.instance));
@@ -139,6 +140,64 @@ test('a first visit lays the overview preset on a 12-column grid, wider cards in
   expect(Math.abs(upload.x + upload.width - (outbounds.x + outbounds.width))).toBeLessThanOrEqual(1);
 });
 
+test('a dash says why its value is missing, and a card title says when its data was read', async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  const backend = await mockBackend(page);
+  // A backend without the usage extension, as dae: today's usage has nothing to read.
+  (backend.capabilities.extensions!['x-honk'] as {runtime_usage: {available: boolean}}).runtime_usage.available = false;
+  // The clock runs until the data time is checked, then stands still so the read times are exact.
+  const start = Date.parse('2026-12-15T00:00:00Z');
+  await page.clock.install({time: start});
+  await page.goto('/#/activity');
+  const usage = tile(page, 'usageToday');
+  await expect(usage.locator('.rp-card')).toBeVisible();
+  const dash = usage.locator('.rp-card [data-tip]').filter({hasText: /^—$/});
+  await expect(dash).toHaveCount(1);
+  // A pointer move first puts react-aria in pointer modality, where hovering opens a tip.
+  await page.mouse.move(0, 0);
+  await dash.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Not provided by the backend');
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // The outbound usage card has read, so its title names when and how often; the words are worked out as it opens.
+  const outbounds = tile(page, 'outbounds');
+  await outbounds.scrollIntoViewIfNeeded();
+  await expect(outbounds.locator('.rp-skeleton-group')).toHaveCount(0);
+  const title = outbounds.locator('.rp-card .rp-h3 [data-tip]');
+  await expect(title).toHaveText('Outbound usage');
+  const read = () => page.waitForResponse(response => response.url().includes('/api/v1/runtime/outbounds'));
+  // Opens the title's tip on a stopped clock, whose hover delay passes only as the clock is moved on by `wait`. The
+  // stopped clock holds animation frames too, so the hover does not wait for the title to settle across frames.
+  const tip = async (wait: number) => {
+    await page.mouse.move(0, 0);
+    await title.hover({force: true});
+    await page.clock.fastForward(wait);
+    return page.getByRole('tooltip');
+  };
+  const shut = async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.mouse.move(0, 0);
+  };
+  // Right after a poll answers none is due for five seconds, so stopping the clock a minute on brings exactly one, which
+  // answers at that minute: the outbounds read every 5 s.
+  await read();
+  const minute = read();
+  await page.clock.pauseAt(start + 60_000);
+  await minute;
+  await expect(await tip(1000)).toHaveText('Updated 1 second ago, every 5 sec');
+  await shut();
+  // Opened again later, the tip works its words out anew.
+  await page.clock.fastForward(2000);
+  await expect(await tip(1000)).toHaveText('Updated 4 seconds ago, every 5 sec');
+  await shut();
+  // The next poll answers the same figures at 1:06; the tip takes that read's time.
+  const next = read();
+  await page.clock.fastForward(2000);
+  await next;
+  await expect(await tip(1000)).toHaveText('Updated 1 second ago, every 5 sec');
+});
+
 test('the layout control swaps the preset in the draft; Cancel drops it and Done keeps it through a reload', async ({page}) => {
   await edit(page);
   await page.getByRole('radio', {name: 'Traffic first', exact: true}).click();
@@ -242,12 +301,26 @@ test('the gallery adds a card and a removal says so and undoes it in place', asy
   await expect.poll(() => order(page)).toEqual(presets.overview);
   await page.getByRole('button', {name: 'Widget gallery', exact: true}).click();
   const gallery = page.getByRole('dialog', {name: 'Widget gallery'});
+  // A tile's preview draws as the tile nears the viewport and pushes its Add button down by its height, so the press
+  // waits for the preview, or it can land on a button that has moved between pointer down and up.
+  const preview = gallery.locator("[data-module='group'] .rp-widget-gallery-frame");
+  await preview.scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await box(preview)).height).toBeGreaterThan(0);
   await gallery.getByRole('button', {name: 'Add Group quick switch', exact: true}).first().click();
   await page.keyboard.press('Escape');
   await expect(page.locator("[data-module='group']")).toHaveCount(1);
   await done(page);
   await expect.poll(async () => (await stored(page))?.items.map(item => item.id)).toContain('group');
 });
+
+for (const width of [393, 1440])
+  test(`the gallery waits for its samples and then holds every Add button still at ${width}`, async ({page}) => {
+    await edit(page);
+    await page.setViewportSize({width, height: width === 393 ? 852 : 900});
+    await expectStableGallery(page, page.getByRole('dialog', {name: 'Widget gallery'}), () =>
+      page.getByRole('button', {name: 'Widget gallery', exact: true}).click()
+    );
+  });
 
 // A phone keeps each preset's order: its first row's value tiles two to a row, status first, then the rows after it.
 for (const preset of ['overview', 'status', 'traffic', 'node', 'compact', 'usage'] as const)

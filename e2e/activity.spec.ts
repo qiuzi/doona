@@ -442,7 +442,7 @@ test('notices hide housekeeping and stream lifecycle events while the Events pag
   await expect(notices.getByRole('listitem').filter({hasText: /runtime\.updated|flow\.updated/})).toHaveCount(0);
   await page.goto('/#/events');
   await expect(page.getByRole('gridcell', {name: 'Stream ready', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Exclude runtime updates Kind', exact: true}).click();
+  await page.getByRole('button', {name: /^Exclude runtime updates \(\d+\) Kind$/}).click();
   await page.getByRole('option', {name: 'Runtime updated', exact: true}).click();
   await page.clock.fastForward(5100);
   await expect(page.getByRole('row').filter({hasText: 'Runtime updated'}).first()).toContainText('/api/v1/runtime');
@@ -1173,7 +1173,9 @@ test('the latency picker shows the resolved node on a phone', async ({page}) => 
   // A phone tile hides the caption from view, so the picker on its line keeps room for the name; the caption still names the tile.
   expect(await picker.locator('.rp-truncate').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(0);
   expect(await page.locator('.rp-latency').ariaSnapshot()).toMatch(/region "当前节点"/);
-  const icon = await page.locator('.rp-latency .rp-tile-head > svg').boundingBox();
+  // The hidden caption is no tab stop: a title tooltip moves to the icon.
+  await expect(page.locator('.rp-latency .rp-tile-caption')).not.toHaveAttribute('tabindex', '0');
+  const icon = await page.locator('.rp-latency .rp-tile-head > :is(svg, .rp-tile-icon)').boundingBox();
   const controls = await page.locator('.rp-latency .rp-tile-controls').boundingBox();
   expect(controls!.y).toBeLessThan(icon!.y + icon!.height);
 });
@@ -1191,7 +1193,7 @@ for (const [lang, scheme, width] of [
       const picker = card.locator('.rp-select');
       const value = card.locator('.rp-tile-val .rp-big');
       // A phone tile shows the clock icon in the caption's place.
-      const title = card.locator(width < 600 ? '.rp-tile-head > svg' : '.rp-tile-caption');
+      const title = card.locator(width < 600 ? '.rp-tile-head > :is(svg, .rp-tile-icon)' : '.rp-tile-caption');
       await expect(picker).toHaveText('hk-01');
       await expect(value).toHaveText('84 ms');
       await page.evaluate(() => document.fonts.ready);
@@ -1348,8 +1350,12 @@ for (const [width, scheme] of [
       await page.mouse.up();
       await expect(plot).toHaveCSS('outline-style', 'none');
       // Keyboard focus still draws the ring.
-      await plot.focus();
-      await page.keyboard.press('Shift+Tab');
+      // Tab into the plot from the control before it: WebKit starts a Tab after a click from the clicked path, so
+      // a reverse Tab from the plot itself would not land back on it.
+      await card
+        .getByRole('button', {name: /更多操作|More actions/})
+        .first()
+        .focus();
       await page.keyboard.press('Tab');
       await expect(plot).toBeFocused();
       await expect(plot).not.toHaveCSS('outline-style', 'none');
