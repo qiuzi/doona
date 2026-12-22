@@ -26,7 +26,17 @@ import {conditionKinds, type RuleConditionKind} from '../../dae/groups';
 import {fileName} from '../../dae/sources';
 import {coverageView, type CoverageView} from '../shared/coverageView';
 import {word} from '../../api/labels';
-import {dnsListEnd, dnsRuleAnchor, dnsRuleTarget, ruleAnchor, sourceFor, type DnsRuleListId, type RuleAnchor} from '../../dae/ruleText';
+import {
+  dnsListEnd,
+  dnsPipelineParts,
+  dnsRuleAnchor,
+  dnsRuleTarget,
+  ruleAnchor,
+  sourceFor,
+  type DnsPipelineRule,
+  type DnsRuleListId,
+  type RuleAnchor
+} from '../../dae/ruleText';
 import type {SearchSection} from '../../ui/SearchSelect';
 import {ruleDistribution} from './distribution';
 import {href, pickTab, within} from '../../shell/route';
@@ -209,6 +219,14 @@ function listedRows<R extends Listed>(
     ].filter(section => section.items.length)
   };
 }
+// Whether flows are recorded for the rules' hits to count while the page is open. The runtime settings are newer than the
+// capabilities once the recorder's mode has changed; on demand the page's own events stream (`demanded`) records them.
+export function hitsCounted(resources: Capabilities['resources'] | undefined, recorder: RecorderState | undefined, demanded: boolean): boolean {
+  if (!resources) return true;
+  if (!resources.flows.available) return false;
+  const mode = !recorder ? resources.flows.recording : recorder.allowed ? recorder.mode : 'off';
+  return mode !== 'off' && (mode !== 'auto' || demanded);
+}
 export function dictionaryView(
   rules: RoutingRule[],
   generation: string | undefined,
@@ -280,6 +298,25 @@ export function dnsDictionaryView(
     ),
     caption: generation !== undefined ? t('rule.dictionaryCaption', {n: rules.length, generation}) : null,
     outbounds: dnsActions(list, upstreams, t),
+    outboundSections: null
+  };
+}
+// A list of honk's flat DNS pipeline, read only: the editor locates rules only in the request and response blocks.
+export function dnsPipelineView(rules: DnsPipelineRule[], generation: string | undefined, config: ConfigSource[], t: Translator, lang: Lang): DictionaryView {
+  return {
+    ...listedRows(
+      rules,
+      config,
+      () => null,
+      rule => {
+        const {condition, target} = dnsPipelineParts(rule);
+        return {expression: condition, outbound: target, must: false, hits: '—'};
+      },
+      t,
+      lang
+    ),
+    caption: generation !== undefined ? t('rule.dictionaryCaption', {n: rules.length, generation}) : null,
+    outbounds: [],
     outboundSections: null
   };
 }

@@ -393,6 +393,8 @@ export async function mockBackend(page: Page, options: {faults?: boolean; includ
     'runtime/memory/history': request => api.memoryHistory(query(request)),
     'runtime/traffic/history': request => api.trafficHistory(query(request)),
     'x-honk/runtime/usage': request => api.usage(query(request) as Parameters<typeof api.usage>[0]),
+    'x-honk/dns/stats': () => api.dnsStats(),
+    'x-honk/dns/upstreams': () => api.dnsUpstreams(),
     'runtime/outbounds': () => api.runtimeOutbounds()
   };
   await page.route('**/api{,/**}', async route => {
@@ -411,6 +413,7 @@ export async function mockBackend(page: Page, options: {faults?: boolean; includ
       else if (method === 'GET' && parts[0] === 'groups') result = await api.group(parts[1]);
       else if (method === 'GET' && parts[0] === 'nodes' && parts[1]) result = await api.node(parts[1]);
       else if (method === 'POST' && path === 'x-honk/exit-ip') result = await api.exitIp(request.postDataJSON());
+      else if (method === 'POST' && path === 'x-honk/nodes/preview') result = await api.previewNodeLinks(request.postDataJSON().text);
       else if (method === 'GET' && parts[0] === 'operations') result = await api.operation(parts[1]);
       else if (method === 'GET' && parts[0] === 'config' && parts[1] === 'sources') {
         result = (await api.config()).sources.find(source => source.id === parts[2]);
@@ -610,3 +613,10 @@ export async function tableGeometry(page: Page) {
 // Headers for a deliberately failed chunk: WebKit keeps a failed module URL in its memory cache across a reload unless the
 // response varies on everything, and `no-store` alone does not stop it.
 export const uncachedFailure = {'cache-control': 'no-store', vary: '*'};
+
+// The source editor's Apply lists the changes in a dialog; its own Apply writes them.
+export const confirmApply = (page: Page) =>
+  page
+    .getByRole('dialog', {name: /^Changes to /})
+    .getByRole('button', {name: 'Apply', exact: true})
+    .click();
