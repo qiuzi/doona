@@ -1336,6 +1336,7 @@ async function revisionBackend(page: Page) {
   const {api, handlers} = backend;
   handlers['GET x-honk/config/revisions'] = () => api.configRevisions(honkConfig);
   for (const n of [1, 2]) handlers[`GET x-honk/config/revisions/${n}`] = () => api.configRevision(honkConfig, n);
+  handlers['PATCH x-honk/config/revisions/1'] = request => api.renameConfigRevision(honkConfig, 1, request.postDataJSON().name);
   handlers['POST x-honk/config/import'] = request => api.importConfig(honkConfig, request.postDataJSON().replace);
   handlers['POST x-honk/config/revisions/1/activate'] = () => api.activateConfigRevision(honkConfig, 1);
   return backend;
@@ -1441,6 +1442,18 @@ test('an unknown import survives closing and navigation, and refresh reads the a
   expect(requests.filter(request => new URL(request.url()).pathname.endsWith(`/operations/${operationId}`))).toHaveLength(2);
 });
 
+test('a row renames its backup', async ({page}) => {
+  await revisionBackend(page);
+  await page.goto('/#/config?tab=history');
+  const row = page.getByRole('row').filter({hasText: 'Current'});
+  await row.getByRole('button', {name: 'Rename', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Rename'});
+  await dialog.getByLabel('Name').fill('Home');
+  await dialog.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText('Home');
+});
+
 test('restore confirms, shows 422 diagnostics, then creates a new revision', async ({page}) => {
   const {api, handlers, requests} = await revisionBackend(page);
   await api.pollOperation(await api.importConfig(honkConfig, true));
@@ -1463,8 +1476,94 @@ test('restore confirms, shows 422 diagnostics, then creates a new revision', asy
   await dialog.getByRole('button', {name: 'Switch', exact: true}).click();
   await expect(page.locator('.rp-toast.positive')).toContainText('Switched to backup 1');
   await expect(page.getByRole('row').filter({hasText: 'Current'})).toContainText('3');
+  await expect(page.getByRole('row').filter({hasText: 'Current'})).toContainText('Restored from backup 1');
   const list = await api.configRevisions(honkConfig);
   expect(list.revisions[0]).toMatchObject({revision: 3, parent: 2, origin: 'activate'});
+});
+
+test('the top bar switches at once and back again', async ({page}) => {
+  const {api, handlers} = await revisionBackend(page);
+  await api.pollOperation(await api.importConfig(honkConfig, true));
+  const main = (await api.config()).sources.find(source => source.kind === 'main')!;
+  await api.pollOperation(await api.replaceConfigSource(main.id, main.content + '\n# third\n', `"${main.content_sha256}"`));
+  for (const n of [2, 3]) handlers[`POST x-honk/config/revisions/${n}/activate`] = () => api.activateConfigRevision(honkConfig, n);
+  await page.goto('/#/settings');
+  await page.getByRole('button', {name: 'Switch configuration', exact: true}).click();
+  await page.getByRole('menuitemradio', {name: 'Backup 2'}).click();
+  const toast = page.locator('.rp-toast.positive');
+  await expect(toast).toContainText('Switched to backup 2');
+  await toast.getByRole('button', {name: 'Switch back to backup 3', exact: true}).click();
+  await expect(toast).toContainText('Switched to backup 3');
+  await expect(toast.getByRole('button', {name: 'Switch back to backup 4', exact: true})).toBeVisible();
+  await expect(page.getByRole('alertdialog', {name: /^Switch to backup/})).toHaveCount(0);
+  expect((await api.configRevisions(honkConfig)).revisions.slice(0, 2)).toMatchObject([
+    {revision: 5, parent: 4, origin: 'activate'},
+    {revision: 4, parent: 3, origin: 'activate'}
+  ]);
+});
+
+test('a save keeps its later edits after switching away and back', async ({page}) => {
+  const {api, handlers} = await revisionBackend(page);
+  for (let n = 1; n <= 8; n++) {
+    handlers[`PATCH x-honk/config/revisions/${n}`] = request => api.renameConfigRevision(honkConfig, n, request.postDataJSON().name);
+    handlers[`POST x-honk/config/revisions/${n}/activate`] = () => api.activateConfigRevision(honkConfig, n);
+  }
+  const main = async () => (await api.config()).sources.find(source => source.kind === 'main')!;
+  const menu = page.getByRole('button', {name: 'Switch configuration', exact: true});
+  const toast = page.locator('.rp-toast.positive');
+  const saveAs = async (name: string) => {
+    await menu.click();
+    await page.getByRole('menuitem', {name: 'Save current configuration as…'}).click();
+    const dialog = page.getByRole('dialog', {name: 'Save current configuration'});
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByRole('button', {name: 'Save', exact: true}).click();
+    return dialog;
+  };
+  const {id} = await main();
+  await page.goto(`/#/config?tab=source&source=${id}`);
+  await expect(await saveAs('Office')).toHaveCount(0);
+  const taken = await saveAs('Office');
+  await expect(taken).toContainText('Another backup already has this name');
+  await taken.getByLabel('Name').fill('Home');
+  await taken.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(taken).toHaveCount(0);
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\n# edited at home\n');
+  await page.getByRole('button', {name: 'Apply', exact: true}).click();
+  await confirmApply(page);
+  await expect.poll(async () => (await main()).content).toContain('# edited at home');
+  await menu.click();
+  await expect(page.getByRole('menuitemradio', {name: 'Home'})).toBeChecked();
+  await page.getByRole('menuitemradio', {name: 'Office'}).click();
+  await expect(toast.getByRole('button', {name: 'Switch back to backup Home', exact: true})).toBeVisible();
+  expect((await main()).content).not.toContain('# edited at home');
+  await menu.click();
+  await expect(page.getByRole('menuitemradio', {name: 'Office'})).toBeChecked();
+  await page.getByRole('menuitemradio', {name: 'Home'}).click();
+  await expect(toast.getByRole('button', {name: 'Switch back to backup Office', exact: true})).toBeVisible();
+  expect((await main()).content).toContain('# edited at home');
+});
+
+test('a switch from the top bar that validation refuses opens the dialog with its diagnostics', async ({page}) => {
+  const {api, handlers, requests} = await revisionBackend(page);
+  const main = (await api.config()).sources.find(source => source.kind === 'main')!;
+  await api.pollOperation(await api.replaceConfigSource(main.id, main.content + '\n# second\n', `"${main.content_sha256}"`));
+  handlers['POST x-honk/config/revisions/1/activate'] = () => {
+    throw new ApiError(422, 'unsupported_value', 'Revision validation failed', 'switch-request', {
+      diagnostics: [
+        {level: 'error', source_id: 'former-source', line: 4, column: 1, code: 'invalid_config', message: 'Historical source cannot be activated', span: null}
+      ]
+    });
+  };
+  await page.goto('/#/settings');
+  await page.getByRole('button', {name: 'Switch configuration', exact: true}).click();
+  await page.getByRole('menuitemradio', {name: 'Backup 1'}).click();
+  const dialog = page.getByRole('alertdialog', {name: 'Switch to backup 1?'});
+  await expect(dialog).toContainText('Historical source cannot be activated');
+  await expect(dialog.getByRole('button', {name: 'Switch', exact: true})).toBeEnabled();
+  await expect(page.locator('.rp-toast.positive')).toHaveCount(0);
+  expect(requests.filter(request => request.method() === 'POST')).toHaveLength(1);
 });
 
 test('a committed restore failure retains inline diagnostics and copies its original error from both surfaces', async ({page}) => {

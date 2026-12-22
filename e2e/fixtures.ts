@@ -1,5 +1,6 @@
 import {test as base, expect, type Download, type Locator, type Page, type Request, type Route} from '@playwright/test';
 import {createMockApi} from '../mock';
+import {honkConfig} from '../src/api/engines/honkConfig';
 import {ApiError} from '../src/api/error';
 import {sha256} from '../src/api/hash';
 import type {OperationAccepted} from '../src/api/model';
@@ -393,6 +394,7 @@ export async function mockBackend(page: Page, options: {faults?: boolean; includ
     'runtime/memory/history': request => api.memoryHistory(query(request)),
     'runtime/traffic/history': request => api.trafficHistory(query(request)),
     'x-honk/runtime/usage': request => api.usage(query(request) as Parameters<typeof api.usage>[0]),
+    'x-honk/config/revisions': () => api.configRevisions(honkConfig),
     'x-honk/dns/stats': () => api.dnsStats(),
     'x-honk/dns/upstreams': () => api.dnsUpstreams(),
     'runtime/outbounds': () => api.runtimeOutbounds()
@@ -592,6 +594,45 @@ export function setupIncludedRouting({api, handlers}: Pick<Awaited<ReturnType<ty
         diagnostics: [{level: 'error', source_id: 'src-rules', line: 7, column: 1, span: null, code: 'unknown-outbound', message: 'no group proxy'}]
       });
     };
+}
+
+// The mock models only the request and response lists, so the flat list is read here from the source as it stands.
+export async function setupFlatDns({api, handlers, requests}: Pick<Awaited<ReturnType<typeof mockBackend>>, 'api' | 'handlers' | 'requests'>) {
+  const main = async () => (await api.config()).sources.find(source => source.id === 'src-main')!;
+  const source = await main();
+  const flat = `  resolver {
+    smart_cn: fallback(alidns, cloudflare) -> ttl(60..)
+  }
+  routing {
+    qname(geosite: cn) -> alidns
+    qtype(HTTPS) -> Smart_CN -> ttl(60..300) |> prefer(ipv4) # keep
+    qtype(TXT) -> alidns
+      -> ttl(90)
+    fallback: smart_cn
+  }
+}
+`;
+  const content = source.content!.replace(/ {2}routing \{\n {4}request \{[\s\S]*?\n {2}\}\n\}\n/, flat);
+  await api.pollOperation(await api.replaceConfigSource(source.id, content, `"${source.content_sha256}"`));
+  handlers['GET dns/rules'] = async () => {
+    const rules = await api.dnsRules();
+    const lines = (await main()).content!.split('\n');
+    const start = lines.indexOf('  routing {') + 1;
+    const routing = lines.slice(start, lines.indexOf('  }', start)).flatMap((text, i) => {
+      if (/^\s*->/.test(text)) return [];
+      const next = lines[start + i + 1];
+      const expression = text.replace(/ #.*/, '').trim() + (/^\s*->/.test(next) ? ` ${next.trim()}` : '');
+      return [{kind: expression.startsWith('fallback:') ? ('fallback' as const) : ('rule' as const), expression, line: start + i + 1}];
+    });
+    return {
+      ...rules,
+      request: [{...rules.request.at(-1)!, source: null}],
+      response: [{...rules.response.at(-1)!, source: null}],
+      routing: routing.map(({line, ...rule}, index) => ({...rule, index, target: '[]', source: {file: 'config.dae', source_id: 'src-main', line, column: 5}}))
+    };
+  };
+  const written = () => requests.filter(item => item.method() === 'PUT').map(item => (item.postDataJSON() as {content: string}).content);
+  return {content, written};
 }
 
 // Every first-load state, the progress circle's and the skeletons', so a test can wait for a page's data to arrive.
