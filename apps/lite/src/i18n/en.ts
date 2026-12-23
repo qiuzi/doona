@@ -138,6 +138,9 @@ export const en = {
   resumeBackend: 'Resume proxy',
   reloadBackend: 'Reload configuration',
   pauseHelp: 'Pause the proxy? Traffic is not handled until you resume it from this menu.',
+  signOut: 'Sign out',
+  signOutFailed: 'Could not sign out',
+  signOutTokenHelp: 'Clears the token saved in this browser. The token stays valid on the backend.',
 
   share: 'Share',
   copyLink: 'Copy link',
@@ -417,7 +420,6 @@ export const en = {
   needGroups: 'This page needs a backend that lists groups and accepts node selection.',
   needConfig: 'This page needs a backend that shares its configuration.',
   emptyProviders: 'No providers.',
-  lastUpdate: 'Last update',
   unknown: 'Not available',
   refresh: 'Update',
   refreshed: 'Subscriptions updated.',

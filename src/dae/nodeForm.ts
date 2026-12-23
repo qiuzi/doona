@@ -1,3 +1,5 @@
+import {xhttpModes} from './xhttp';
+
 export const protocols = ['vmess', 'vless', 'hysteria2', 'ss', 'trojan', 'tuic', 'anytls', 'socks5', 'juicity'] as const;
 export type Protocol = (typeof protocols)[number];
 export const isProtocol = (value: string): value is Protocol => (protocols as readonly string[]).includes(value);
@@ -57,7 +59,16 @@ export function parseNodeLink(original: string): {document: NodeDocument; fields
   const fields = emptyNode(protocol as Protocol);
   let body = first.slice(first.indexOf('://') + 3);
   const hash = body.lastIndexOf('#');
-  fields.name = hash < 0 ? '' : new URLSearchParams('name=' + body.slice(hash + 1).replaceAll('+', '%2B')).get('name')!;
+  fields.name =
+    hash < 0
+      ? ''
+      : new URLSearchParams(
+          'name=' +
+            body
+              .slice(hash + 1)
+              .replaceAll('+', '%2B')
+              .replaceAll('&', '%26')
+        ).get('name')!;
   if (hash >= 0) body = body.slice(0, hash);
   const q = body.indexOf('?');
   const query = q < 0 ? '' : body.slice(q + 1);
@@ -189,7 +200,7 @@ export function nodeLink(fields: NodeFields, document?: NodeDocument): string {
   if (document && JSON.stringify(fields) === JSON.stringify(document.initial)) return document.original;
   const same = document?.initial.protocol === fields.protocol;
   if (fields.protocol === 'vmess' && document?.json && same) {
-    const json: Record<string, unknown> = same && document?.json ? {...document.json} : {v: '2', aid: '0'};
+    const json: Record<string, unknown> = {...document.json};
     for (const [key, target] of Object.entries(jsonKeys)) {
       if (document.initial[key] === fields[key]) continue;
       json[target] =
@@ -197,7 +208,7 @@ export function nodeLink(fields: NodeFields, document?: NodeDocument): string {
     }
     if (fields.method !== document.initial.method) delete json.security;
     if (fields.serviceName !== document.initial.serviceName && fields.type === 'grpc') json.path = fields.serviceName;
-    return `vmess://${encode64(JSON.stringify(json))}${same ? (document?.tail ?? '') : ''}`;
+    return `vmess://${encode64(JSON.stringify(json))}${document.tail}`;
   }
   const params = new URLSearchParams(same ? document?.query : '');
   const core = new Set(['protocol', 'host', 'port', 'username', 'password', 'name', 'method']);
@@ -223,8 +234,7 @@ export function nodeLink(fields: NodeFields, document?: NodeDocument): string {
   }
   // A VMess link names `security` only for TLS; none is the default.
   if (fields.protocol === 'vmess' && params.get('security') === 'none') params.delete('security');
-  if (fields.mport && (!same || fields.mport !== document?.initial.mport || /[:,]/.test(document?.original.split('?')[0] ?? '')))
-    params.set('mport', fields.mport);
+  if (fields.mport) params.set('mport', fields.mport);
   const enc = encodeURIComponent;
   const auth =
     fields.protocol === 'ss'
@@ -259,7 +269,6 @@ export const ssPlugins = ['', 'v2ray-plugin', 'obfs-local'];
 const packetEncodings = ['auto', 'none', 'xudp', 'uot-v2'];
 const muxModes = ['off', 'h2mux', 'xray'];
 const udp443Policies = ['reject', 'skip', 'allow'];
-export const xhttpModes = ['auto', 'packet-up', 'stream-up', 'stream-one'];
 // The security choices of a protocol, or undefined where it has none.
 export const securityOptions = (protocol: Protocol) =>
   protocol === 'trojan' ? ['tls', 'reality'] : protocol === 'vless' ? ['none', 'tls', 'reality'] : protocol === 'vmess' ? ['none', 'tls'] : undefined;
