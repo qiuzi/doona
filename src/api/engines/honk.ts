@@ -160,7 +160,9 @@ export const honk: Engine = {
     'tuic',
     'juicity',
     'wireguard',
-    'wg'
+    'wg',
+    'tailscale',
+    'ts'
   ],
   flowDemandGraceSeconds: 60,
   globalSettings: honkGlobal,
