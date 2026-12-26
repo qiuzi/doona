@@ -1,0 +1,1 @@
+import{r as a}from"./vendor-react-64fcanlc.js";import{u as e,eM as o,a_ as r}from"./index-BoDe4Faf.js";function i(){const i=e();return a.useCallback(async a=>{const e=await o(a);r(e?"positive":"negative",i(e?"ui.recordCopied":"ui.recordCopyFailed"))},[i])}export{i as u};
