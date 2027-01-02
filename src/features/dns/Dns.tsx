@@ -2,10 +2,9 @@ import {useMemo, type ReactNode} from 'react';
 import {useT} from '../../i18n';
 import Delete from '../../ui/icons/Delete';
 import Download from '../../ui/icons/Download';
-import ListBulleted from '../../ui/icons/ListBulleted';
 import Refresh from '../../ui/icons/Refresh';
 import {IpLookup, type IpAction} from '../../ui/IpLookup';
-import {PageActions} from '../../ui/PageActions';
+import {pasteTarget} from '../shared/pastedUrl';
 import {copyAddressAction, ipLookupSites} from '../shared/ipLookup';
 import {AddressMenu} from '../shared/AddressMenu';
 import {
@@ -16,7 +15,6 @@ import {
   DataTable,
   ErrorMessage,
   Light,
-  Link,
   TextTooltip,
   TimeCell,
   Kv,
@@ -89,7 +87,15 @@ export function Dns(props: PageProps) {
       >
         <ActionHelp reason={vm.reason}>
           <Toolbar>
-            <TextField side label={t('ui.domain')} value={vm.domain} onChange={vm.setDomain} width={280} placeholder="example.com" />
+            <TextField
+              side
+              label={t('ui.domain')}
+              value={vm.domain}
+              onChange={vm.setDomain}
+              onPaste={pasteTarget(({host}) => vm.setDomain(host))}
+              width={280}
+              placeholder="example.com"
+            />
             <LabeledSelect label={t('ui.type')} side value={vm.type} onChange={vm.setType} items={vm.choices} />
             {vm.upstreams.length > 0 && <LabeledSelect label={t('ui.upstream')} side value={vm.upstream} onChange={vm.setUpstream} items={vm.upstreams} />}
             <Switch isSelected={vm.bypassCache} onChange={vm.setBypassCache}>
@@ -163,14 +169,6 @@ export function Dns(props: PageProps) {
   };
   return (
     <div className="rp-page">
-      {vm.rulesHref && (
-        <PageActions>
-          <Link appearance="button" href={vm.rulesHref}>
-            <ListBulleted />
-            {t('rule.dnsTitle')}
-          </Link>
-        </PageActions>
-      )}
       <Tabs page keepMounted label={t('nav.dns')} items={vm.tabs.map(tab => ({...tab, content: content[tab.id]}))} value={vm.tab} onChange={vm.setTab} />
       <RuleDialog dialog={vm.rule.dialog} />
     </div>

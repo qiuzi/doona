@@ -1,7 +1,7 @@
 {
   "name": "doona",
   "private": true,
-  "version": "0.1.0-rc.10",
+  "version": "0.1.0-rc.11",
   "description": "Static web UI for the daeuniverse native API.",
   "repository": {
     "type": "git",
@@ -43,7 +43,7 @@
   },
   "sizeBudget": {
     "startupLogin": 228400,
-    "startupActivity": 347500,
+    "startupActivity": 349000,
     "startupCss": 30000,
     "locale": 31000,
     "fontCss": 37000,

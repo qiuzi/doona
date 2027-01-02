@@ -53,11 +53,18 @@ export type BackendView = {
   about: string;
   edit: {href: string; label: string};
 };
-export type PaletteSection = {title: string; plain?: boolean; items: Array<{id: PaletteId; label: string; desc?: string}>};
+export type PaletteSection = {title: string; plain?: boolean; items: Array<{id: PaletteId; label: string}>};
 export type AppearanceMenu = ReturnType<typeof appearanceMenu>;
 export type ShellView = {
   groups: NavGroup[];
-  current: {id: string; title: string; hint: string | undefined; Page: ComponentType<PageProps>; skeleton: PageShape};
+  current: {
+    id: string;
+    title: string;
+    hint: string | undefined;
+    Page: ComponentType<PageProps>;
+    skeleton: PageShape;
+    headLink: (typeof features)[number]['headLink'];
+  };
   content:
     {kind: 'login'; profileId: string; api: string; backend: string; rejected: boolean; missingApi: boolean} | {kind: 'loading' | 'unavailable' | 'page'};
   busy: boolean;
@@ -155,7 +162,8 @@ export function shellView(
       id: feature.id,
       ...headingOf(feature, t),
       Page: feature.Page,
-      skeleton: (capabilities && feature.skeletonFor?.(capabilities)) || feature.skeleton
+      skeleton: (capabilities && feature.skeletonFor?.(capabilities)) || feature.skeleton,
+      headLink: feature.headLink
     },
     content,
     busy: !capabilities && !capabilityError,
@@ -253,7 +261,7 @@ export function shellWords(palette: PaletteId, backendName: string | undefined):
 export function paletteMenu(t: Translator): PaletteSection[] {
   const sections: Array<PaletteSection & {group: string}> = [];
   for (const palette of palettes) {
-    const item = {id: palette.id, label: t(palette.label), desc: 'desc' in palette ? t(palette.desc) : undefined};
+    const item = {id: palette.id, label: t(palette.label)};
     const last = sections.at(-1);
     if (last?.group === palette.group) last.items.push(item);
     else sections.push({group: palette.group, title: t(palette.group), plain: palette.group === 'palette.other', items: [item]});
